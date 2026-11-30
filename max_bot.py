@@ -1,5 +1,5 @@
 # max_bot.py - Основная логика MAX-бота
-# Включает: админ-панель, фэнтези, статус, пользователей
+# Включает: админ-панель, фэнтези, статус, пользователей, меню команд
 # Навигация по кнопкам обновляет сообщение на месте (POST /answers с message)
 
 import time
@@ -16,7 +16,7 @@ from database import (
     get_linked_users_count, get_recent_linked_users
 )
 from max_api import (
-    send_message, get_updates, answer_callback, get_me, build_message_body
+    send_message, get_updates, answer_callback, get_me, build_message_body, set_bot_commands
 )
 from site_api import link_account_on_site, unlink_account_on_site
 from max_keyboards import (
@@ -208,6 +208,16 @@ def show_main_screen(user_id):
     send_message(user_id, text, kb)
 
 
+def show_settings_screen(user_id):
+    text, kb = build_settings_screen(user_id)
+    send_message(user_id, text, kb)
+
+
+def show_profile_screen(user_id):
+    text, kb = build_profile_screen(user_id)
+    send_message(user_id, text, kb)
+
+
 def update_screen_in_place(user_id, callback_id, text, keyboard):
     body = build_message_body(text, keyboard, notify=False)
     result = answer_callback(callback_id, message=body)
@@ -311,7 +321,7 @@ def handle_callback(user_id, payload, callback_id):
 
 
 # ============================================
-# ОБРАБОТКА ТЕКСТОВЫХ СООБЩЕНИЙ
+# ОБРАБОТКА ТЕКСТОВЫХ СООБЩЕНИЙ И КОМАНД МЕНЮ
 # ============================================
 
 def handle_message(user_id, text, sender=None):
@@ -321,8 +331,31 @@ def handle_message(user_id, text, sender=None):
 
     logger.debug(f"[{user_id}] Сообщение: '{text}', состояние: {state}")
 
+    # ⭐ ОБРАБОТКА КОМАНД МЕНЮ MAX (/start, /settings, /profile)
+    if text_lower == '/start':
+        if is_user_linked(user_id):
+            set_user_state(user_id, STATE_LINKED)
+            show_main_screen(user_id)
+        else:
+            show_link_screen(user_id)
+        return
+
+    if text_lower == '/settings':
+        if is_user_linked(user_id):
+            show_settings_screen(user_id)
+        else:
+            send_message(user_id, "⚠️ Сначала привяжите аккаунт командой /start")
+        return
+
+    if text_lower == '/profile':
+        if is_user_linked(user_id):
+            show_profile_screen(user_id)
+        else:
+            send_message(user_id, "⚠️ Сначала привяжите аккаунт командой /start")
+        return
+
     # Обычные текстовые триггеры
-    if text_lower in ['/start', 'меню', 'старт', 'в меню', 'начало', 'привет']:
+    if text_lower in ['меню', 'старт', 'в меню', 'начало', 'привет']:
         if is_user_linked(user_id):
             set_user_state(user_id, STATE_LINKED)
             show_main_screen(user_id)
@@ -441,6 +474,14 @@ def main():
         logger.info(f"✅ MAX API: токен действителен, бот «{me.get('name', '?')}» (id={me.get('user_id')})")
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
+
+    # ⭐ РЕГИСТРАЦИЯ КОМАНД МЕНЮ (безопасно, не блокирует запуск)
+    commands = [
+        {'command': '/start', 'description': 'Главное меню'},
+        {'command': '/settings', 'description': 'Настройки уведомлений'},
+        {'command': '/profile', 'description': 'Мой профиль'},
+    ]
+    set_bot_commands(commands)
 
     init_db()
     start_scheduler()
