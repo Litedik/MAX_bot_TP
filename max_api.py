@@ -103,3 +103,18 @@ def answer_callback(callback_id, notification=None, message=None):
 def rate_limit_pause():
     """Пауза между рассылками (лимит MAX: 2 сообщения/сек в один диалог)"""
     time.sleep(0.6)
+
+def set_bot_commands(commands):
+    """
+    Регистрирует команды бота в MAX.
+    commands — список словарей: [{'command': '/start', 'description': 'Главное меню'}, ...]
+    """
+    body = {'commands': commands}
+    result = _request('PUT', '/bots/commands', body=body)
+    if result is not None:
+        logger.info(f"✅ Зарегистрировано {len(commands)} команд бота")
+    return result
+
+def get_bot_commands():
+    """Получить текущий список команд бота"""
+    return _request('GET', '/bots/commands')
