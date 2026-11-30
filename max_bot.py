@@ -323,6 +323,38 @@ def handle_message(user_id, text, sender=None):
 
     logger.debug(f"[{user_id}] Сообщение: '{text}', состояние: {state}")
 
+    # ⭐ ОБРАБОТКА КОМАНД МЕНЮ
+    if text_lower == '/start':
+        if is_user_linked(user_id):
+            set_user_state(user_id, STATE_LINKED)
+            show_main_screen(user_id)
+        else:
+            show_link_screen(user_id)
+        return
+
+    if text_lower == '/settings':
+        if is_user_linked(user_id):
+            show_settings_screen(user_id)
+        else:
+            send_message(user_id, "⚠️ Сначала привяжите аккаунт командой /start")
+        return
+
+    if text_lower == '/profile':
+        if is_user_linked(user_id):
+            show_profile_screen(user_id)
+        else:
+            send_message(user_id, "⚠️ Сначала привяжите аккаунт командой /start")
+        return
+
+    # Остальные команды меню
+    if text_lower in ['меню', 'старт', 'в меню', 'начало', 'привет']:
+        if is_user_linked(user_id):
+            set_user_state(user_id, STATE_LINKED)
+            show_main_screen(user_id)
+        else:
+            show_link_screen(user_id)
+        return
+
     if text_lower in ['/start', 'меню', 'старт', 'в меню', 'начало', 'привет']:
         if is_user_linked(user_id):
             set_user_state(user_id, STATE_LINKED)
