@@ -1,5 +1,5 @@
 # max_bot.py - Основная логика MAX-бота
-# Включает: админ-панель, фэнтези, статус, пользователей, меню команд (/start, /settings, /profile)
+# Включает: админ-панель, фэнтези, статус, пользователей
 # Навигация по кнопкам обновляет сообщение на месте (POST /answers с message)
 
 import time
@@ -16,7 +16,7 @@ from database import (
     get_linked_users_count, get_recent_linked_users
 )
 from max_api import (
-    send_message, get_updates, answer_callback, get_me, build_message_body, set_bot_commands
+    send_message, get_updates, answer_callback, get_me, build_message_body
 )
 from site_api import link_account_on_site, unlink_account_on_site
 from max_keyboards import (
@@ -208,18 +208,8 @@ def show_main_screen(user_id):
     send_message(user_id, text, kb)
 
 
-def show_settings_screen(user_id):
-    text, kb = build_settings_screen(user_id)
-    send_message(user_id, text, kb)
-
-
-def show_profile_screen(user_id):
-    text, kb = build_profile_screen(user_id)
-    send_message(user_id, text, kb)
-
-
 def update_screen_in_place(user_id, callback_id, text, keyboard):
-    body = build_message_body(text, keyboard, keyboard is not None, notify=False)
+    body = build_message_body(text, keyboard, notify=False)
     result = answer_callback(callback_id, message=body)
     if result is None:
         logger.warning(f"[{user_id}] Не удалось обновить сообщение на месте, отправляю новое")
@@ -301,3 +291,166 @@ def handle_callback(user_id, payload, callback_id):
     elif payload == 'status':
         if not is_admin(user_id):
             answer_callback(callback_id, notification='⛔ Раздел доступен только администраторам')
+            return
+        text, kb = build_status_screen()
+        logger.info(f"[{user_id}] Админ открыл Статус")
+
+    elif payload == 'users':
+        if not is_admin(user_id):
+            answer_callback(callback_id, notification='⛔ Раздел доступен только администраторам')
+            return
+        text, kb = build_users_screen()
+        logger.info(f"[{user_id}] Админ открыл Пользователи")
+
+    else:
+        answer_callback(callback_id)
+        logger.warning(f"[{user_id}] Неизвестный callback: {payload}")
+        return
+
+    update_screen_in_place(user_id, callback_id, text, kb)
+
+
+# ============================================
+# ОБРАБОТКА ТЕКСТОВЫХ СООБЩЕНИЙ
+# ============================================
+
+def handle_message(user_id, text, sender=None):
+    text = (text or '').strip()
+    text_lower = text.lower()
+    state = get_user_state(user_id)
+
+    logger.debug(f"[{user_id}] Сообщение: '{text}', состояние: {state}")
+
+    # Обычные текстовые триггеры
+    if text_lower in ['/start', 'меню', 'старт', 'в меню', 'начало', 'привет']:
+        if is_user_linked(user_id):
+            set_user_state(user_id, STATE_LINKED)
+            show_main_screen(user_id)
+        else:
+            show_link_screen(user_id)
+        return
+
+    # Ожидание кода привязки
+    if state == STATE_WAIT_CODE:
+        send_message(user_id, "⏳ Проверяю код и связываю аккаунты...")
+
+        user_name = 'пользователь'
+        if sender:
+            user_name = ((sender.get('first_name') or '') + ' ' + (sender.get('last_name') or '')).strip() or 'пользователь'
+
+        success, msg, site_id, site_name = link_account_on_site('max', user_id, text)
+
+        if success and site_id:
+            if save_linked_user(user_id, site_id, user_name, site_name, text):
+                set_user_state(user_id, STATE_LINKED)
+                logger.info(f"[{user_id}] 🎉 УСПЕШНАЯ ПРИВЯЗКА: site_id={site_id}")
+                notify_admins_link(user_id, site_id, site_name)
+                send_message(
+                    user_id,
+                    f"🎉 Готово, {site_name}!\n\nВаш аккаунт успешно связан с сайтом.\n🆔 Ваш ID на сайте: {site_id}\n\nТеперь вам доступны персональные уведомления!",
+                    main_keyboard_for(user_id)
+                )
+            else:
+                send_message(user_id, "❌ Не удалось сохранить данные.", create_link_keyboard())
+        else:
+            send_message(user_id, f"❌ Не удалось связать аккаунты. {msg}", create_link_keyboard())
+        return
+
+    # Прочие сообщения
+    if is_user_linked(user_id):
+        show_main_screen(user_id)
+    else:
+        show_link_screen(user_id)
+
+
+# ============================================
+# РАЗБОР СОБЫТИЙ И POLLING
+# ============================================
+
+def process_update(update):
+    utype = update.get('update_type')
+
+    if utype == 'bot_started':
+        user = update.get('user', {})
+        user_id = user.get('user_id')
+        if not user_id:
+            return
+        logger.info(f"[{user_id}] bot_started")
+        if is_user_linked(user_id):
+            set_user_state(user_id, STATE_LINKED)
+            show_main_screen(user_id)
+        else:
+            show_link_screen(user_id)
+        return
+
+    if utype == 'message_created':
+        message = update.get('message', {})
+        sender = message.get('sender', {})
+        recipient = message.get('recipient', {})
+        if sender.get('is_bot'):
+            return
+        if recipient.get('chat_type') not in (None, 'dialog'):
+            return
+        user_id = sender.get('user_id')
+        text = (message.get('body') or {}).get('text', '')
+        if user_id and text:
+            handle_message(user_id, text, sender)
+        return
+
+    if utype == 'message_callback':
+        callback = update.get('callback', {})
+        user_id = (callback.get('user') or {}).get('user_id')
+        payload = callback.get('payload', '')
+        callback_id = callback.get('callback_id')
+        if user_id and payload and callback_id:
+            handle_callback(user_id, payload, callback_id)
+        return
+
+    logger.debug(f"Событие пропущено: {utype}")
+
+
+def poll_updates():
+    marker = None
+    logger.info("⏳ Ожидание событий от MAX (Long Polling)...")
+    while True:
+        try:
+            updates, new_marker = get_updates(marker=marker, timeout=30)
+            if updates is None:
+                time.sleep(5)
+                continue
+            for update in updates:
+                try:
+                    process_update(update)
+                except Exception as e:
+                    logger.error(f"Ошибка обработки события: {e}", exc_info=True)
+            if new_marker is not None:
+                marker = new_marker
+        except Exception as e:
+            logger.error(f"Ошибка в polling: {e}", exc_info=True)
+            time.sleep(5)
+
+
+def main():
+    logger.info("=" * 50)
+    logger.info("🤖 MAX-бот ХК Трубник запускается...")
+    logger.info(f"👑 Админы: {ADMIN_IDS}")
+    logger.info("=" * 50)
+
+    me = get_me()
+    if me:
+        logger.info(f"✅ MAX API: токен действителен, бот «{me.get('name', '?')}» (id={me.get('user_id')})")
+    else:
+        logger.warning("⚠️ Не удалось проверить токен через GET /me")
+
+    init_db()
+    start_scheduler()
+    poll_updates()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        logger.info("🛑 MAX-бот остановлен пользователем (Ctrl+C)")
+    except Exception as e:
+        logger.critical(f"💥 Критическая ошибка MAX-бота: {e}", exc_info=True)
