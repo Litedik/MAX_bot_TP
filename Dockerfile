@@ -1,17 +1,19 @@
-# 1. Базовый образ — тот же Python 3.10, что работал на VPS
+# 1. Базовый образ
 FROM python:3.10-slim
 
-# 2. Рабочая папка внутри контейнера (поэтому в логах у вас /app)
+# 2. Рабочая папка внутри контейнера
 WORKDIR /app
 
-# 3. Системные утилиты: хранилище сертификатов + curl для их скачивания
+# 3. Системные утилиты + обновление пакетов безопасности
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 
 # 4. Зависимости Python (отдельным слоем — кэшируется при пересборках)
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r requirements.txt
 
 # 5. ⭐ СЕРТИФИКАТЫ МИНЦИФРЫ РФ (корневой + промежуточный)
 RUN curl -fsSL -o /usr/local/share/ca-certificates/russian_trusted_root_ca.crt \
@@ -20,11 +22,10 @@ RUN curl -fsSL -o /usr/local/share/ca-certificates/russian_trusted_root_ca.crt \
         https://gu-st.ru/content/lending/russian_trusted_sub_ca_pem.crt \
     && update-ca-certificates
 
-# 6. ⭐ Заставляем requests доверять системному хранилищу (с российскими корнями),
-#    а не встроенному certifi, в котором их нет
+# 6. Заставляем requests доверять системному хранилищу
 ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
-# 7. Папка для базы и логов (чтобы монтировать том и не терять данные)
+# 7. Папка для базы и логов
 RUN mkdir -p /app/data
 
 # 8. Код бота
