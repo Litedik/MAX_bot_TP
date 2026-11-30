@@ -440,6 +440,8 @@ def main():
         logger.info(f"✅ MAX API: токен действителен, бот «{me.get('name', '?')}» (id={me.get('user_id')})")
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
+    
+    set_bot_commands(commands)
 
     init_db()
     start_scheduler()
