@@ -472,6 +472,15 @@ def main():
         logger.info(f"✅ MAX API: токен действителен, бот «{me.get('name', '?')}» (id={me.get('user_id')})")
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
+
+    # ⭐ РЕГИСТРАЦИЯ КОМАНД МЕНЮ
+    commands = [
+        {'command': '/start', 'description': 'Главное меню'},
+        {'command': '/settings', 'description': 'Настройки уведомлений'},
+        {'command': '/profile', 'description': 'Мой профиль'},
+    ]
+    # Если пользователь админ — добавляем админские команды
+    # (но MAX показывает все команды всем, поэтому лучше без фильтрации)
     
     set_bot_commands(commands)
 
