@@ -100,6 +100,26 @@ def answer_callback(callback_id, notification=None, message=None):
     return _request('POST', '/answers', params={'callback_id': callback_id}, body=body)
 
 
+def set_bot_commands(commands):
+    """
+    Регистрирует команды бота в меню MAX (кнопка Menu слева от поля ввода).
+    Безопасно: не падает при ошибке, логирует результат.
+    commands — список словарей: [{'command': '/start', 'description': 'Главное меню'}, ...]
+    """
+    try:
+        body = {'commands': commands}
+        result = _request('PUT', '/bots/commands', body=body)
+        if result is not None:
+            logger.info(f"✅ Зарегистрировано {len(commands)} команд бота в меню MAX")
+            return True
+        else:
+            logger.warning("⚠️ Не удалось зарегистрировать команды бота (проверьте права токена или поддержку метода)")
+            return False
+    except Exception as e:
+        logger.warning(f"⚠️ Ошибка при регистрации команд бота: {e} (бот продолжит работать без меню)")
+        return False
+
+
 def rate_limit_pause():
     """Пауза между рассылками (лимит MAX: 2 сообщения/сек в один диалог)"""
     time.sleep(0.6)
