@@ -1,5 +1,5 @@
 # 1. Базовый образ
-FROM python:3.10-slim
+FROM python:3.12-slim
 
 # 2. Рабочая папка внутри контейнера
 WORKDIR /app
