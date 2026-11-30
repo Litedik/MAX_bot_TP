@@ -79,7 +79,7 @@ def build_message_body(text, keyboard=None, fmt='markdown', notify=True):
 
 def send_message(user_id, text, keyboard=None, fmt='markdown'):
     """Отправка НОВОГО сообщения: POST /messages?user_id=..."""
-    body = build_message_body(text, keyboard, fmt)
+    body = build_message_body(text, keyboard, keyboard is not None, fmt)
     result = _request('POST', '/messages', params={'user_id': user_id}, body=body)
     if result is not None:
         logger.debug(f"[{user_id}] Сообщение отправлено")
@@ -89,7 +89,7 @@ def send_message(user_id, text, keyboard=None, fmt='markdown'):
 def answer_callback(callback_id, notification=None, message=None):
     """
     Ответ на нажатие кнопки: POST /answers?callback_id=...
-    ⭐ Если передать message (тело NewMessageBody) — ИСХОДНОЕ сообщение
+    Если передать message (тело NewMessageBody) — ИСХОДНОЕ сообщение
     обновляется на месте (текст + клавиатура), без создания нового.
     """
     body = {}
@@ -100,21 +100,20 @@ def answer_callback(callback_id, notification=None, message=None):
     return _request('POST', '/answers', params={'callback_id': callback_id}, body=body)
 
 
-def rate_limit_pause():
-    """Пауза между рассылками (лимит MAX: 2 сообщения/сек в один диалог)"""
-    time.sleep(0.6)
-
 def set_bot_commands(commands):
     """
-    Регистрирует команды бота в MAX.
+    Регистрирует команды бота в меню MAX (кнопка Menu слева от поля ввода).
     commands — список словарей: [{'command': '/start', 'description': 'Главное меню'}, ...]
     """
     body = {'commands': commands}
     result = _request('PUT', '/bots/commands', body=body)
     if result is not None:
-        logger.info(f"✅ Зарегистрировано {len(commands)} команд бота")
+        logger.info(f"✅ Зарегистрировано {len(commands)} команд бота в меню MAX")
+    else:
+        logger.warning("⚠️ Не удалось зарегистрировать команды бота (проверьте права токена)")
     return result
 
-def get_bot_commands():
-    """Получить текущий список команд бота"""
-    return _request('GET', '/bots/commands')
+
+def rate_limit_pause():
+    """Пауза между рассылками (лимит MAX: 2 сообщения/сек в один диалог)"""
+    time.sleep(0.6)
