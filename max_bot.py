@@ -76,7 +76,7 @@ def notify_admins_link(user_id, site_id, site_name):
     profile_url = SITE_PROFILE_URL.replace('{site_id}', str(site_id))
     
     kb = [
-        [{'type': 'link', 'text': '🌐 Открыть сайт', 'url': 'https://trubnik.info'}],
+        #[{'type': 'link', 'text': '🌐 Открыть сайт', 'url': 'https://trubnik.info'}],
         [{'type': 'link', 'text': '👤 Профиль на сайте', 'url': profile_url}]
     ]
     msg = (f"👤 **Профиль привязан**\n——————————————\n"
