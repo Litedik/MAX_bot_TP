@@ -21,6 +21,9 @@ SITE_API_FORECASTS = os.getenv('SITE_API_FORECASTS', 'https://trubnik.info/api/g
 SITE_API_CHAT = os.getenv('SITE_API_CHAT', 'https://trubnik.info/api/get_chat_messages.php')
 SITE_API_FANTASY = os.getenv('SITE_API_FANTASY', 'https://trubnik.info/api/get_fantasy.php')
 
+# --- Сайт (профиль пользователя) ---
+SITE_PROFILE_URL = os.getenv('SITE_PROFILE_URL', 'https://trubnik.info/user/{site_id}')
+
 # --- ⭐ АДМИНЫ ---
 ADMIN_IDS = [int(x.strip()) for x in os.getenv('ADMIN_IDS', '').replace(';', ',').split(',') if x.strip().isdigit()]
 
