@@ -1,6 +1,8 @@
 # max_bot.py - Основная логика MAX-бота
-# Включает: админ-панель, фэнтези, статус, пользователей, меню команд
-# Навигация по кнопкам обновляет сообщение на месте (POST /answers с message)
+# Включает: админ-панель, фэнтези, статус, пользователей, обработку команд меню
+# ⭐ Логика возраста сообщения:
+#    - свежее (< 30 мин) → обновляем на месте через POST /answers
+#    - старое (>= 30 мин) → отправляем новое сообщение
 
 import time
 from datetime import datetime
@@ -44,6 +46,9 @@ UNLINK_CONFIRM_TEXT = (
 )
 
 KIND_RU = {'chat': 'чат', 'forecasts': 'прогнозы', 'fantasy': 'фэнтези'}
+
+# ⭐ Порог "свежести" сообщения (секунды). Старше — отправляем новое.
+FRESH_MESSAGE_THRESHOLD_SEC = 30 * 60  # 30 минут
 
 
 def is_admin(user_id):
@@ -193,7 +198,7 @@ def build_users_screen():
 
 
 # ============================================
-# ОТПРАВКА НОВЫХ ЭКРАНОВ / ОБНОВЛЕНИЕ НА МЕСТЕ
+# ОТПРАВКА НОВЫХ ЭКРАНОВ
 # ============================================
 
 def show_link_screen(user_id):
@@ -218,21 +223,47 @@ def show_profile_screen(user_id):
     send_message(user_id, text, kb)
 
 
-def update_screen_in_place(user_id, callback_id, text, keyboard):
-    body = build_message_body(text, keyboard, notify=False)
-    result = answer_callback(callback_id, message=body)
-    if result is None:
-        logger.warning(f"[{user_id}] Не удалось обновить сообщение на месте, отправляю новое")
-        send_message(user_id, text, keyboard)
+# ============================================
+# ⭐ ОБНОВЛЕНИЕ НА МЕСТЕ / НОВОЕ СООБЩЕНИЕ
+# ============================================
+
+def update_screen_in_place(user_id, callback_id, text, keyboard, message_timestamp_ms=None):
+    """
+    Обновляет сообщение на месте, если оно свежее (< 30 минут).
+    Иначе отправляет новое сообщение.
+    message_timestamp_ms — timestamp создания исходного сообщения в миллисекундах
+                           (приходит в объекте Update.message.timestamp от MAX).
+    """
+    is_fresh = False
+    if message_timestamp_ms is not None:
+        try:
+            message_age_sec = (time.time() * 1000 - message_timestamp_ms) / 1000
+            is_fresh = message_age_sec < FRESH_MESSAGE_THRESHOLD_SEC
+            logger.debug(f"[{user_id}] Возраст сообщения: {message_age_sec:.0f} сек, свежее: {is_fresh}")
+        except (TypeError, ValueError):
+            is_fresh = False
+
+    if is_fresh:
+        # Обновляем на месте
+        body = build_message_body(text, keyboard, notify=False)
+        result = answer_callback(callback_id, message=body)
+        if result is None:
+            logger.warning(f"[{user_id}] Не удалось обновить сообщение на месте, отправляю новое")
+            send_message(user_id, text, keyboard)
+        else:
+            logger.debug(f"[{user_id}] Экран обновлён на месте")
     else:
-        logger.debug(f"[{user_id}] Экран обновлён на месте")
+        # Сообщение старое или timestamp неизвестен — отправляем новое
+        logger.info(f"[{user_id}] Сообщение старое или timestamp неизвестен, отправляю новое")
+        answer_callback(callback_id)  # Просто убираем "часики"
+        send_message(user_id, text, keyboard)
 
 
 # ============================================
 # ОБРАБОТКА НАЖАТИЙ КНОПОК
 # ============================================
 
-def handle_callback(user_id, payload, callback_id):
+def handle_callback(user_id, payload, callback_id, message_timestamp_ms=None):
     logger.debug(f"[{user_id}] Callback: {payload}")
 
     if payload == 'back':
@@ -317,7 +348,7 @@ def handle_callback(user_id, payload, callback_id):
         logger.warning(f"[{user_id}] Неизвестный callback: {payload}")
         return
 
-    update_screen_in_place(user_id, callback_id, text, kb)
+    update_screen_in_place(user_id, callback_id, text, kb, message_timestamp_ms)
 
 
 # ============================================
@@ -430,13 +461,17 @@ def process_update(update):
             handle_message(user_id, text, sender)
         return
 
+    # ⭐ Обработка нажатия inline-кнопки с передачей timestamp сообщения
     if utype == 'message_callback':
         callback = update.get('callback', {})
         user_id = (callback.get('user') or {}).get('user_id')
         payload = callback.get('payload', '')
         callback_id = callback.get('callback_id')
+        # Получаем timestamp исходного сообщения (в миллисекундах)
+        message = update.get('message', {})
+        message_timestamp_ms = message.get('timestamp')
         if user_id and payload and callback_id:
-            handle_callback(user_id, payload, callback_id)
+            handle_callback(user_id, payload, callback_id, message_timestamp_ms)
         return
 
     logger.debug(f"Событие пропущено: {utype}")
@@ -475,13 +510,13 @@ def main():
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
 
-    # ⚠️ Метод PUT /bots/commands в MAX API не существует.
-    # Статичное меню команд настраивается в веб-интерфейсе bot.max.ru.
-    # Текстовые команды /start, /settings, /profile обрабатываются в handle_message.
+    # ⚠️ Статичное меню команд настраивается через веб-интерфейс bot.max.ru
+    # Текстовые команды /start, /settings, /profile обрабатываются в handle_message
 
     init_db()
     start_scheduler()
     poll_updates()
+
 
 if __name__ == '__main__':
     try:
