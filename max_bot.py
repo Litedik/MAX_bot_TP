@@ -331,7 +331,7 @@ def handle_message(user_id, text, sender=None):
 
     logger.debug(f"[{user_id}] Сообщение: '{text}', состояние: {state}")
 
-    # ⭐ ОБРАБОТКА КОМАНД МЕНЮ MAX (/start, /settings, /profile)
+    # ⭐ ОБРАБОТКА КОМАНД СТАТИЧНОГО МЕНЮ
     if text_lower == '/start':
         if is_user_linked(user_id):
             set_user_state(user_id, STATE_LINKED)
@@ -475,7 +475,7 @@ def main():
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
 
-    # ⭐ РЕГИСТРАЦИЯ КОМАНД МЕНЮ (безопасно, не блокирует запуск)
+    # ⭐ РЕГИСТРАЦИЯ СТАТИЧНОГО МЕНЮ КОМАНД
     commands = [
         {'command': '/start', 'description': 'Главное меню'},
         {'command': '/settings', 'description': 'Настройки уведомлений'},
