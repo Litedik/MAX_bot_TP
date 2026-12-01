@@ -475,18 +475,13 @@ def main():
     else:
         logger.warning("⚠️ Не удалось проверить токен через GET /me")
 
-    # ⭐ РЕГИСТРАЦИЯ СТАТИЧНОГО МЕНЮ КОМАНД
-    commands = [
-        {'command': '/start', 'description': 'Главное меню'},
-        {'command': '/settings', 'description': 'Настройки уведомлений'},
-        {'command': '/profile', 'description': 'Мой профиль'},
-    ]
-    set_bot_commands(commands)
+    # ⚠️ Метод PUT /bots/commands в MAX API не существует.
+    # Статичное меню команд настраивается в веб-интерфейсе bot.max.ru.
+    # Текстовые команды /start, /settings, /profile обрабатываются в handle_message.
 
     init_db()
     start_scheduler()
     poll_updates()
-
 
 if __name__ == '__main__':
     try:
