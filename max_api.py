@@ -102,21 +102,20 @@ def answer_callback(callback_id, notification=None, message=None):
 
 def set_bot_commands(commands):
     """
-    Регистрирует команды бота в меню MAX (кнопка Menu слева от поля ввода).
-    Безопасно: не падает при ошибке, логирует результат.
-    commands — список словарей: [{'command': '/start', 'description': 'Главное меню'}, ...]
+    Регистрирует статичное меню команд бота в MAX.
+    Команды появятся в кнопке Menu слева от поля ввода.
+    Безопасно: не падает при ошибке, бот продолжит работать.
     """
     try:
         body = {'commands': commands}
         result = _request('PUT', '/bots/commands', body=body)
         if result is not None:
-            logger.info(f"✅ Зарегистрировано {len(commands)} команд бота в меню MAX")
+            logger.info(f"✅ Зарегистрировано {len(commands)} команд в меню MAX")
             return True
-        else:
-            logger.warning("⚠️ Не удалось зарегистрировать команды бота (проверьте права токена или поддержку метода)")
-            return False
+        logger.warning("⚠️ Не удалось зарегистрировать команды (проверьте права токена)")
+        return False
     except Exception as e:
-        logger.warning(f"⚠️ Ошибка при регистрации команд бота: {e} (бот продолжит работать без меню)")
+        logger.warning(f"⚠️ Ошибка регистрации команд: {e} (бот работает без меню)")
         return False
 
 
