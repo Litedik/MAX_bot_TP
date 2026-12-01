@@ -15,6 +15,9 @@ from database import (
     get_notification_settings, toggle_notification_setting,
     get_linked_users_count, get_recent_linked_users
 )
+from max_api import (
+    send_message, get_updates, answer_callback, get_me, build_message_body
+)
 from site_api import link_account_on_site, unlink_account_on_site
 from max_keyboards import (
     create_link_keyboard, create_main_keyboard,
