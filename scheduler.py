@@ -10,18 +10,15 @@ from database import (
 from site_api import get_forecasts, get_chat_messages, get_fantasy_teams
 from max_api import send_message, rate_limit_pause
 from config import CHAT_INTERVAL, FORECAST_INTERVAL, FANTASY_INTERVAL
+import bot_stats
 from logger import logger
 
-# Часовой пояс сайта (Москва, UTC+3) — время матчей приходит в нём
+# Часовой пояс сайта (Москва, UTC+3)
 SITE_TZ = timezone(timedelta(hours=3))
 
 
-def format_match_time(match):
-    """
-    ⭐ Время матча вместо значка 🆚.
-    Сегодняшний матч -> "21:30", матч в другой день -> "28.11 19:00".
-    Источник: match_datetime (МСК), запасной вариант — match_timestamp.
-    """
+def parse_match_datetime(match):
+    """Возвращает datetime объекта матча в МСК или None"""
     dt = None
     raw = match.get('match_datetime')
     if raw:
@@ -34,12 +31,27 @@ def format_match_time(match):
             dt = datetime.fromtimestamp(float(match['match_timestamp']), SITE_TZ).replace(tzinfo=None)
         except (ValueError, TypeError, OSError):
             dt = None
+    return dt
+
+
+def format_match_date_label(dt):
+    """
+    Формирует метку даты для заголовка группы матчей.
+    Сегодня -> "СЕГОДНЯ", другой день -> "05.12.2026"
+    """
     if dt is None:
-        return ''
+        return "Без даты"
     today = datetime.now(SITE_TZ).date()
     if dt.date() == today:
-        return dt.strftime('%H:%M')
-    return dt.strftime('%d.%m %H:%M')
+        return "СЕГОДНЯ"
+    return dt.strftime('%d.%m.%Y')
+
+
+def format_match_time_only(dt):
+    """Только время матча: '13:00'"""
+    if dt is None:
+        return ''
+    return dt.strftime('%H:%M')
 
 
 def check_forecasts(users, forecast_data):
@@ -58,15 +70,23 @@ def check_forecasts(users, forecast_data):
             not_forecasted = match.get('not_forecasted', [])
             if seconds_until > 0 and not_forecasted:
                 is_urgent = seconds_until < 3600
-                # ⭐ Строка матча: ВРЕМЯ + название (вместо 🆚)
                 match_name = match.get('match_name', 'Матч')
-                time_str = format_match_time(match)
+                match_dt = parse_match_datetime(match)
+                time_str = format_match_time_only(match_dt)
+                date_label = format_match_date_label(match_dt)
                 match_line = f"{time_str} {match_name}" if time_str else match_name
+
                 for site_user_id in not_forecasted:
                     site_user_id = int(site_user_id)
                     if site_user_id not in users_missing:
-                        users_missing[site_user_id] = {'matches': [], 'match_ids': [], 'is_urgent': False}
-                    users_missing[site_user_id]['matches'].append(match_line)
+                        users_missing[site_user_id] = {
+                            'matches_by_date': {},
+                            'match_ids': [],
+                            'is_urgent': False
+                        }
+                    if date_label not in users_missing[site_user_id]['matches_by_date']:
+                        users_missing[site_user_id]['matches_by_date'][date_label] = []
+                    users_missing[site_user_id]['matches_by_date'][date_label].append(match_line)
                     users_missing[site_user_id]['match_ids'].append(int(match.get('match_id', 0)))
                     if is_urgent:
                         users_missing[site_user_id]['is_urgent'] = True
@@ -77,24 +97,42 @@ def check_forecasts(users, forecast_data):
             user_id = site_to_user[site_user_id]
             if not get_notification_settings(user_id)['notify_forecast']:
                 continue
+
             sorted_ids = sorted(data['match_ids'])
             event_id = f"forecast_tourn_{tournament_id}_{'_'.join(map(str, sorted_ids))}"
             if is_notification_sent(user_id, 'forecast_reminder', event_id):
                 continue
+
             urgency = "🔥 **СРОЧНО:** " if data['is_urgent'] else ""
-            # ⭐ Просто список строк "время + матч", без 🆚
-            matches_list = "\n".join(data['matches'])
-            msg = (f"{urgency}📊 **Вы не проставили прогнозы!**\n\n🏆 {tournament_name}\n\n"
-                   f"Матчи без прогноза (время — МСК):\n{matches_list}\n\n🔗 Страница тура: {tournament_link}\n\n"
+
+            # ⭐ Формируем сообщение с группировкой по датам (markdown для MAX)
+            matches_text = "**Матчи без прогноза (время — МСК):**\n\n"
+            date_keys = list(data['matches_by_date'].keys())
+            if "СЕГОДНЯ" in date_keys:
+                date_keys.remove("СЕГОДНЯ")
+                date_keys.insert(0, "СЕГОДНЯ")
+
+            for date_label in date_keys:
+                matches_text += f"📅 **{date_label}:**\n"
+                for match_line in data['matches_by_date'][date_label]:
+                    matches_text += f"{match_line}\n"
+                matches_text += "\n"
+
+            msg = (f"{urgency}⚠️ **Вы не проставили прогнозы!**\n\n"
+                   f"🏆 {tournament_name}\n\n"
+                   f"{matches_text}"
+                   f"🔗 Страница тура: {tournament_link}\n\n"
                    f"Пожалуйста, сделайте свой выбор до начала игр.")
+
             keyboard = [
-                [{'type': 'link', 'text': '🔗 Перейти к прогнозам', 'url': tournament_link}],
+                [{'type': 'link', 'text': '➡️ Перейти к турниру', 'url': tournament_link}],
                 [{'type': 'callback', 'text': '🔙 В главное меню', 'payload': 'back'}]
             ]
             send_message(user_id, msg, keyboard)
             mark_notification_sent(user_id, 'forecast_reminder', event_id)
-            logger.info(f"[{user_id}] Напоминание по турниру {tournament_id} ({len(data['matches'])} матчей)")
+            logger.info(f"[{user_id}] Напоминание по турниру {tournament_id} ({len(data['match_ids'])} матчей)")
             rate_limit_pause()
+            bot_stats.mark_check('forecasts')
 
 
 def check_chat_messages(users, chat_data):
@@ -122,6 +160,7 @@ def check_chat_messages(users, chat_data):
             mark_notification_sent(user_id, 'chat_unread', event_id)
             logger.info(f"[{user_id}] Уведомление о чате команды {team_name}")
             rate_limit_pause()
+            bot_stats.mark_check('chat')
 
 
 def check_fantasy(users, fantasy_data):
@@ -165,13 +204,14 @@ def check_fantasy(users, fantasy_data):
                        f"⏰ Дедлайн: {day_deadline} (МСК)\n\n"
                        f"🔗 Управление командой: https://trubnik.info/fantasy")
                 keyboard = [
-                    [{'type': 'link', 'text': '🔗 Перейти в фэнтези', 'url': 'https://trubnik.info/fantasy'}],
+                    [{'type': 'link', 'text': '➡️ Перейти в фэнтези', 'url': 'https://trubnik.info/fantasy'}],
                     [{'type': 'callback', 'text': '🔙 В главное меню', 'payload': 'back'}]
                 ]
                 send_message(user_id, msg, keyboard)
                 mark_notification_sent(user_id, 'fantasy_reminder', event_id)
                 logger.info(f"[{user_id}] Фэнтези-уведомление ({msg_type}, за {hours}ч), тур {day_num}")
                 rate_limit_pause()
+                bot_stats.mark_check('fantasy')
 
     if data.get('not_submitted'):
         process_list(data['not_submitted'], 'not_submitted', "Ваша команда собрана, но не заявлена!")
@@ -203,6 +243,7 @@ def scheduler_loop():
                     last_cleanup = now
         except Exception as e:
             logger.error(f"Ошибка в планировщике MAX: {e}", exc_info=True)
+            bot_stats.mark_error('scheduler', e)
         time.sleep(30)
 
 
